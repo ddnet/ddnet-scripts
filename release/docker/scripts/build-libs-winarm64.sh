@@ -10,17 +10,17 @@ mkdir -p "$OUTPUT" /dist
 
 # Library versions
 SDL3_VERSION=3.4.14
-CURL_VERSION=8.8.0
-FREETYPE_VERSION=2.13.2
-LIBOGG_VERSION=1.3.5
-OPUS_VERSION=1.3.1
+CURL_VERSION=8.24.0
+FREETYPE_VERSION=2.15.0
+LIBOGG_VERSION=1.3.6
+OPUS_VERSION=1.6.1
 OPUSFILE_VERSION=0.12
-SQLITE_VERSION=3460000
-FFMPEG_VERSION=7.0.1
-LWS_VERSION=4.3-stable
-LIBPNG_VERSION=1.6.43
+SQLITE_VERSION=3550000
+FFMPEG_VERSION=9.1
+LWS_VERSION=5.1.0
+LIBPNG_VERSION=1.6.59
 WAVPACK_VERSION=5.9.0
-ZLIB_VERSION=1.3.1
+ZLIB_VERSION=1.4
 ZLIB_RS_VERSION=0.6.7
 VULKAN_VERSION=1.3.290.0
 
@@ -32,12 +32,12 @@ SYSROOT=${SYSROOT:-${TOOLCHAIN_DIR}/aarch64-w64-mingw32}
 # Download all sources
 cd /build
 wget -q --tries=5 --timeout=60 --waitretry=10 --retry-on-http-error=429,500,502,503 "https://libsdl.org/release/SDL3-${SDL3_VERSION}.tar.gz"
-wget -q --tries=5 --timeout=60 --waitretry=10 --retry-on-http-error=429,500,502,503 "https://curl.haxx.se/download/curl-${CURL_VERSION}.tar.gz"
+wget -q --tries=5 --timeout=60 --waitretry=10 --retry-on-http-error=429,500,502,503 "https://curl.se/download/curl-${CURL_VERSION}.tar.gz"
 wget -q --tries=5 --timeout=60 --waitretry=10 --retry-on-http-error=429,500,502,503 "https://downloads.sourceforge.net/freetype/freetype-${FREETYPE_VERSION}.tar.gz"
 wget -q --tries=5 --timeout=60 --waitretry=10 --retry-on-http-error=429,500,502,503 "http://downloads.xiph.org/releases/ogg/libogg-${LIBOGG_VERSION}.tar.gz"
-wget -q --tries=5 --timeout=60 --waitretry=10 --retry-on-http-error=429,500,502,503 "https://archive.mozilla.org/pub/opus/opus-${OPUS_VERSION}.tar.gz"
+wget -q --tries=5 --timeout=60 --waitretry=10 --retry-on-http-error=429,500,502,503 "https://downloads.xiph.org/releases/opus/opus-${OPUS_VERSION}.tar.gz"
 wget -q --tries=5 --timeout=60 --waitretry=10 --retry-on-http-error=429,500,502,503 "https://downloads.xiph.org/releases/opus/opusfile-${OPUSFILE_VERSION}.tar.gz"
-wget -q --tries=5 --timeout=60 --waitretry=10 --retry-on-http-error=429,500,502,503 "https://www.sqlite.org/2024/sqlite-autoconf-${SQLITE_VERSION}.tar.gz"
+wget -q --tries=5 --timeout=60 --waitretry=10 --retry-on-http-error=429,500,502,503 "https://www.sqlite.org/2026/sqlite-autoconf-${SQLITE_VERSION}.tar.gz"
 wget -q --tries=5 --timeout=60 --waitretry=10 --retry-on-http-error=429,500,502,503 "https://code.videolan.org/videolan/x264/-/archive/master/x264-master.tar.bz2"
 wget -q --tries=5 --timeout=60 --waitretry=10 --retry-on-http-error=429,500,502,503 "https://ffmpeg.org/releases/ffmpeg-${FFMPEG_VERSION}.tar.gz"
 wget -q --tries=5 --timeout=60 --waitretry=10 --retry-on-http-error=429,500,502,503 "https://github.com/warmcat/libwebsockets/archive/v${LWS_VERSION}.tar.gz"
@@ -71,10 +71,11 @@ cmake -G Ninja -S . -B build -DCMAKE_SYSTEM_NAME=Windows \
   -DCMAKE_C_FLAGS="-w" \
   -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_FIND_ROOT_PATH_MODE_PROGRAM=NEVER \
-  -DCMAKE_FIND_ROOT_PATH_MODE_INCLUDE=ONLY
+  -DCMAKE_FIND_ROOT_PATH_MODE_INCLUDE=ONLY \
+  -DZLIB_BUILD_TESTING=OFF -DZLIB_BUILD_SHARED=OFF
 cmake --build build --parallel
-cp build/libzlibstatic.a ${SYSROOT}/lib/libz.a
-cp *.h build/*.h ${SYSROOT}/include
+cp "$(find build -name 'libz*.a' | head -1)" ${SYSROOT}/lib/libz.a
+cp zlib.h "$(find build -name zconf.h | head -1)" ${SYSROOT}/include
 
 # --- SDL3 ---
 cd /build/src/SDL3-${SDL3_VERSION}
@@ -95,10 +96,11 @@ aarch64-w64-mingw32-dlltool -d SDL3.def -l /dist/SDL3.lib -D /dist/SDL3.dll
 cd /build/src/curl-${CURL_VERSION}
 lt_cv_deplibs_check_method='pass_all' \
   ./configure --host=aarch64-w64-mingw32 --with-schannel \
-  --enable-shared --disable-dict --disable-gopher \
-  --disable-imap --disable-pop3 --disable-rtsp \
-  --disable-smtp --disable-telnet --disable-tftp \
-  --disable-smb --disable-ldap --enable-file --disable-static
+  --enable-shared --disable-static --without-libpsl \
+  --disable-ftp --disable-file --disable-ipfs --disable-ldap \
+  --disable-rtsp --disable-dict --disable-telnet --disable-tftp \
+  --disable-pop3 --disable-imap --disable-smtp --disable-gopher \
+  --disable-mqtt --disable-websockets
 make -j"$(nproc)"
 cp lib/.libs/libcurl-4.dll /dist
 gendef /dist/libcurl-4.dll
@@ -114,7 +116,7 @@ aarch64-w64-mingw32-dlltool -d libogg-0.def -l /dist/ogg.lib -D /dist/libogg-0.d
 
 # --- opus ---
 cd /build/src/opus-${OPUS_VERSION}
-./configure --host=aarch64-w64-mingw32 CFLAGS=-D_FORTIFY_SOURCE=0
+./configure --host=aarch64-w64-mingw32 CFLAGS="-O2 -D_FORTIFY_SOURCE=0" --disable-rtcd
 make -j"$(nproc)"
 cp .libs/libopus-0.dll /dist
 gendef /dist/libopus-0.dll
@@ -136,7 +138,7 @@ cd /build/src/freetype-${FREETYPE_VERSION}
   --prefix=${SYSROOT} \
   CPPFLAGS="-I${SYSROOT}/include" \
   LDFLAGS="-L${SYSROOT}/lib" \
-  --with-png=no --with-bzip2=no --with-zlib=no --with-harfbuzz=no
+  --with-png=no --with-bzip2=no --with-zlib=no --with-harfbuzz=no --with-brotli=no
 make -j"$(nproc)"
 cp objs/.libs/libfreetype-6.dll /dist
 gendef /dist/libfreetype-6.dll
@@ -144,9 +146,10 @@ aarch64-w64-mingw32-dlltool -d libfreetype-6.def -l /dist/freetype.lib -D /dist/
 
 # --- sqlite ---
 cd /build/src/sqlite-autoconf-${SQLITE_VERSION}
-./configure --host=aarch64-w64-mingw32 CFLAGS=-DSQLITE_OMIT_LOAD_EXTENSION
+./configure --host=aarch64-w64-mingw32 CC=aarch64-w64-mingw32-clang CFLAGS=-O2 \
+  --disable-load-extension --disable-static --dll-basename=libsqlite3-0 --out-implib
 make -j"$(nproc)"
-cp .libs/libsqlite3-0.dll /dist
+cp libsqlite3-0.dll /dist
 gendef /dist/libsqlite3-0.dll
 aarch64-w64-mingw32-dlltool -d libsqlite3-0.def -l /dist/sqlite3.lib -D /dist/libsqlite3-0.dll
 
@@ -163,9 +166,8 @@ make -j"$(nproc)"
 # --- ffmpeg ---
 cd /build/src/ffmpeg-${FFMPEG_VERSION}
 PKG_CONFIG_PATH=/build/src/x264-master \
-  ./configure --disable-all --disable-alsa --disable-iconv --disable-libxcb \
-  --disable-libxcb-shape --disable-libxcb-xfixes --disable-sdl2 --disable-xlib \
-  --disable-zlib --enable-avcodec --enable-avformat --enable-encoder=libx264,aac \
+  ./configure --disable-all --disable-autodetect \
+  --enable-avcodec --enable-avformat --enable-encoder=libx264,aac \
   --enable-muxer=mp4,mov --enable-protocol=file --enable-libx264 --enable-swresample \
   --enable-swscale --enable-gpl --extra-cflags="-I/build/src/x264-master" \
   --extra-cxxflags="-I/build/src/x264-master" \
@@ -174,14 +176,11 @@ PKG_CONFIG_PATH=/build/src/x264-master \
   --disable-static --enable-shared --extra-libs="-lpthread -lm" --pkg-config-flags="--static" \
   --pkg-config=pkg-config
 make -j"$(nproc)"
-cp libavcodec/*.dll libavformat/*.dll libavutil/*.dll libswresample/*.dll libswscale/*.dll /dist/
+cp libavcodec/avcodec-63.dll libavformat/avformat-63.dll libavutil/avutil-61.dll libswresample/swresample-7.dll libswscale/swscale-10.dll /dist/
 cp libavcodec/*.lib libavformat/*.lib libavutil/*.lib libswresample/*.lib libswscale/*.lib /dist/
 
 # --- libwebsockets ---
 cd /build/src/libwebsockets-${LWS_VERSION}
-# v4.3-stable tip uses vpt in pollfd.c with a guard narrower than its declaration
-# (broken for Windows, fixed on lws main); no-op once the branch is fixed
-sed -i 's/^#if !defined(LWS_WITH_EVENT_LIBS)$/#if !defined(LWS_WITH_EVENT_LIBS) \&\& !defined(WIN32) \&\& !defined(_WIN32)/' lib/core-net/pollfd.c
 cmake -G Ninja -S . -B build -DCMAKE_SYSTEM_NAME=Windows \
   -DCMAKE_SYSROOT=${SYSROOT} \
   -DCMAKE_C_COMPILER=${TOOLCHAIN_DIR}/bin/aarch64-w64-mingw32-clang \
@@ -193,8 +192,18 @@ cmake -G Ninja -S . -B build -DCMAKE_SYSTEM_NAME=Windows \
   -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_FIND_ROOT_PATH_MODE_PROGRAM=NEVER \
   -DCMAKE_FIND_ROOT_PATH_MODE_INCLUDE=ONLY \
-  -DLWS_IPV6=ON -DLWS_WITHOUT_TESTAPPS=ON -DLWS_WITH_SSL=OFF \
-  -DLWS_UNIX_SOCK=OFF -DLWS_WITHOUT_EXTENSIONS=ON -DLWS_WITH_SYS_SMD=OFF
+  -DLWS_IPV6=ON -DLWS_WITHOUT_TESTAPPS=ON -DLWS_WITH_MINIMAL_EXAMPLES=OFF \
+  -DLWS_WITH_SSL=OFF -DLWS_UNIX_SOCK=OFF -DLWS_WITHOUT_EXTENSIONS=ON \
+  -DLWS_WITH_SYS_SMD=OFF -DLWS_WITH_SECURE_STREAMS=OFF \
+  -DLWS_WITH_SYS_ASYNC_DNS=OFF -DLWS_WITH_SYS_INFO=OFF \
+  -DLWS_WITH_HTTP_DIGEST_AUTH=OFF -DLWS_WITH_UPNG=OFF \
+  -DLWS_WITH_GZINFLATE=OFF -DLWS_WITH_JPEG=OFF -DLWS_WITH_SVG=OFF \
+  -DLWS_WITH_GIF=OFF -DLWS_WITH_DLO=OFF -DLWS_WITH_LHP=OFF \
+  -DLWS_WITH_LHP_UA_FLASH=OFF -DLWS_WITH_HL=OFF -DLWS_WITH_HL_LANG_C=OFF \
+  -DLWS_WITH_HL_LANG_DIFF=OFF -DLWS_WITH_MD=OFF -DLWS_WITH_JSONRPC=OFF \
+  -DLWS_WITH_STUB=OFF -DLWS_WITH_WOL=OFF -DLWS_WITH_CACHE_BLOB=OFF \
+  -DLWS_WITH_BINDTODEVICE=OFF -DLWS_WITH_LIBCAP=OFF -DLWS_WITH_AV1_ENCODE=OFF \
+  -DLWS_HAVE_PTHREAD_H=OFF -DLWS_WITH_SCHANNEL=OFF -DLWS_WITH_STATIC=OFF
 cmake --build build --parallel
 cp build/bin/libwebsockets.dll /dist
 cp build/lws_config.h /dist
