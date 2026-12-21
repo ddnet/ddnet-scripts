@@ -21,8 +21,7 @@ FFMPEG_VERSION=7.0.1
 LWS_VERSION=4.3-stable
 LIBPNG_VERSION=1.6.43
 WAVPACK_VERSION=5.9.0
-ZLIB_VERSION=1.3.1
-ZLIB_RS_VERSION=0.6.7
+ZLIB_RS_VERSION=0.6.10
 
 if [ "$PLATFORM" = "64" ]; then
   HOST=x86_64-w64-mingw32
@@ -71,10 +70,8 @@ wget -q --tries=5 --timeout=60 --waitretry=10 --retry-on-http-error=429,500,502,
 wget -q --tries=5 --timeout=60 --waitretry=10 --retry-on-http-error=429,500,502,503 "https://github.com/warmcat/libwebsockets/archive/v${LWS_VERSION}.tar.gz"
 wget -q --tries=5 --timeout=60 --waitretry=10 --retry-on-http-error=429,500,502,503 "https://download.sourceforge.net/libpng/libpng-${LIBPNG_VERSION}.tar.gz"
 wget -q --tries=5 --timeout=60 --waitretry=10 --retry-on-http-error=429,500,502,503 "https://github.com/dbry/WavPack/releases/download/${WAVPACK_VERSION}/wavpack-${WAVPACK_VERSION}.tar.xz"
-wget -q --tries=5 --timeout=60 --waitretry=10 --retry-on-http-error=429,500,502,503 "https://github.com/madler/zlib/releases/download/v${ZLIB_VERSION}/zlib-${ZLIB_VERSION}.tar.gz"
 
 mkdir src && cd src
-tar xf "../zlib-${ZLIB_VERSION}.tar.gz"
 tar xf "../SDL3-${SDL3_VERSION}.tar.gz"
 tar xf "../curl-${CURL_VERSION}.tar.gz"
 tar xf "../libogg-${LIBOGG_VERSION}.tar.gz"
@@ -87,6 +84,78 @@ tar xf "../ffmpeg-${FFMPEG_VERSION}.tar.gz"
 tar xf "../v${LWS_VERSION}.tar.gz"
 tar xf "../libpng-${LIBPNG_VERSION}.tar.gz"
 tar xf "../wavpack-${WAVPACK_VERSION}.tar.xz"
+
+# --- zlib-rs (static, into the mingw sysroot; needed by curl and libpng) ---
+# no_std, or Rust's std pulls its whole windows platform layer (sockets,
+# ntdll, ...) into the DLLs.
+mkdir -p /build/zlib-rs-shim/src
+cd /build/zlib-rs-shim
+cat > Cargo.toml <<EOF
+[package]
+name = "zlib-rs-shim"
+version = "0.0.1"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["staticlib"]
+path = "src/lib.rs"
+
+[dependencies]
+libz-rs-sys = { version = "=${ZLIB_RS_VERSION}", default-features = false, features = ["export-symbols", "c-allocator"] }
+
+[profile.release]
+opt-level = 3
+panic = "abort"
+strip = true
+EOF
+cat > src/lib.rs <<'EOF'
+//! Static archive exporting the zlib C API, implemented by zlib-rs.
+#![no_std]
+
+use core::alloc::{GlobalAlloc, Layout};
+
+use libz_rs_sys as _;
+
+unsafe extern "C" {
+    fn abort() -> !;
+}
+
+/// zlib-rs links the `alloc` crate, so a global allocator has to exist, but it
+/// never allocates through it: the `c-allocator` feature routes zlib-rs's own
+/// allocations to `malloc`, and curl and libpng install their own
+/// `zalloc`/`zfree` on every stream regardless. Abort instead of pretending to
+/// allocate.
+struct Unused;
+
+unsafe impl GlobalAlloc for Unused {
+    unsafe fn alloc(&self, _layout: Layout) -> *mut u8 {
+        unsafe { abort() }
+    }
+
+    unsafe fn dealloc(&self, _ptr: *mut u8, _layout: Layout) {
+        unsafe { abort() }
+    }
+}
+
+#[global_allocator]
+static ALLOCATOR: Unused = Unused;
+
+#[panic_handler]
+fn panic(_info: &core::panic::PanicInfo) -> ! {
+    unsafe { abort() }
+}
+
+/// The precompiled `core` rlib is built with `panic=unwind`, so its unwind
+/// tables reference this. We abort on panic, so it is never called.
+#[no_mangle]
+extern "C" fn rust_eh_personality() {}
+EOF
+cargo build --release --target ${RUST_TARGET}
+cp target/${RUST_TARGET}/release/libzlib_rs_shim.a ${PREFIX}/lib/libz.a
+cp "$HOME"/.cargo/registry/src/*/libz-rs-sys-${ZLIB_RS_VERSION}/include/zlib.h \
+   "$HOME"/.cargo/registry/src/*/libz-rs-sys-${ZLIB_RS_VERSION}/include/zconf.h \
+   ${PREFIX}/include/
 
 # --- SDL3 ---
 cd /build/src/SDL3-${SDL3_VERSION}
@@ -120,7 +189,7 @@ cp src/.libs/libogg.dll /build/src/libogg.dll
 
 # --- opus ---
 cd /build/src/opus-${OPUS_VERSION}
-./configure --host=$HOST CFLAGS=-D_FORTIFY_SOURCE=0
+./configure --host=$HOST CFLAGS="-O2 -D_FORTIFY_SOURCE=0"
 make -j"$(nproc)" V=1
 ${HOST}-dlltool -v --export-all-symbols -D libopus.dll -l /build/src/opus.lib src/*.o
 cp .libs/libopus-0.dll /build/src/libopus.dll
@@ -146,7 +215,7 @@ cp objs/.libs/libfreetype-6.dll /build/src/libfreetype.dll
 
 # --- sqlite ---
 cd /build/src/sqlite-autoconf-${SQLITE_VERSION}
-./configure --host=$HOST CFLAGS=-DSQLITE_OMIT_LOAD_EXTENSION
+./configure --host=$HOST CFLAGS="-O2 -DSQLITE_OMIT_LOAD_EXTENSION"
 make -j"$(nproc)"
 cp .libs/libsqlite3-0.dll /build/src/
 ${HOST}-dlltool -v --export-all-symbols -D sqlite3.dll -l /build/src/sqlite3.lib .libs/*.o
@@ -183,7 +252,7 @@ cd /build/src/libwebsockets-${LWS_VERSION}
 # v4.3-stable tip uses vpt in pollfd.c with a guard narrower than its declaration
 # (broken for Windows, fixed on lws main); no-op once the branch is fixed
 sed -i 's/^#if !defined(LWS_WITH_EVENT_LIBS)$/#if !defined(LWS_WITH_EVENT_LIBS) \&\& !defined(WIN32) \&\& !defined(_WIN32)/' lib/core-net/pollfd.c
-cmake -DCMAKE_TOOLCHAIN_FILE=$LWS_TOOLCHAIN \
+cmake -DCMAKE_TOOLCHAIN_FILE=$LWS_TOOLCHAIN -DCMAKE_BUILD_TYPE=Release \
   -DLWS_IPV6=ON -DLWS_WITHOUT_TESTAPPS=ON -DLWS_WITH_SSL=OFF \
   -DLWS_UNIX_SOCK=OFF -DLWS_WITHOUT_EXTENSIONS=ON -DLWS_WITH_SYS_SMD=OFF .
 make -j"$(nproc)"
@@ -192,95 +261,9 @@ cp lws_config.h /build/src/
 gendef /build/src/libwebsockets.dll
 ${HOST}-dlltool -d libwebsockets.def -D libwebsockets.dll -l /build/src/websockets.lib
 
-# --- zlib (static, into the mingw sysroot; needed by libpng) ---
-cd /build/src/zlib-${ZLIB_VERSION}
-cmake -S . -B build -DCMAKE_SYSTEM_NAME=Windows \
-  -DCMAKE_C_COMPILER=${HOST}-gcc \
-  -DCMAKE_RC_COMPILER=${HOST}-windres \
-  -DCMAKE_AR=/usr/bin/${HOST}-ar \
-  -DCMAKE_RANLIB=/usr/bin/${HOST}-ranlib \
-  -DCMAKE_C_FLAGS=-w -DCMAKE_BUILD_TYPE=Release
-cmake --build build --parallel
-cp build/libzlibstatic.a ${PREFIX}/lib/libz.a
-cp zlib.h build/zconf.h ${PREFIX}/include/
-
-# --- zlib-rs (static, for libpng only) ---
-# libpng links this instead of the C zlib above, so it decompresses with
-# zlib-rs like the rest of DDNet does. The C zlib stays in the sysroot for the
-# other consumers. no_std, or Rust's std pulls its whole windows platform layer
-# (sockets, ntdll, ...) into libpng.
-mkdir -p /build/zlib-rs-shim/src
-cd /build/zlib-rs-shim
-cat > Cargo.toml <<EOF
-[package]
-name = "zlib-rs-shim"
-version = "0.0.1"
-edition = "2021"
-publish = false
-
-[lib]
-crate-type = ["staticlib"]
-path = "src/lib.rs"
-
-[dependencies]
-libz-rs-sys = { version = "=${ZLIB_RS_VERSION}", default-features = false, features = ["export-symbols", "c-allocator"] }
-
-[profile.release]
-opt-level = 3
-panic = "abort"
-strip = true
-EOF
-cat > src/lib.rs <<'EOF'
-//! Static archive exporting the zlib C API, implemented by zlib-rs.
-#![no_std]
-
-use core::alloc::{GlobalAlloc, Layout};
-
-use libz_rs_sys as _;
-
-unsafe extern "C" {
-    fn abort() -> !;
-}
-
-/// zlib-rs links the `alloc` crate, so a global allocator has to exist, but it
-/// never allocates through it: the `c-allocator` feature routes zlib-rs's own
-/// allocations to `malloc`, and libpng installs its own `zalloc`/`zfree` on
-/// every stream regardless. Abort instead of pretending to allocate.
-struct Unused;
-
-unsafe impl GlobalAlloc for Unused {
-    unsafe fn alloc(&self, _layout: Layout) -> *mut u8 {
-        unsafe { abort() }
-    }
-
-    unsafe fn dealloc(&self, _ptr: *mut u8, _layout: Layout) {
-        unsafe { abort() }
-    }
-}
-
-#[global_allocator]
-static ALLOCATOR: Unused = Unused;
-
-#[panic_handler]
-fn panic(_info: &core::panic::PanicInfo) -> ! {
-    unsafe { abort() }
-}
-
-/// The precompiled `core` rlib is built with `panic=unwind`, so its unwind
-/// tables reference this. We abort on panic, so it is never called.
-#[no_mangle]
-extern "C" fn rust_eh_personality() {}
-EOF
-cargo build --release --target ${RUST_TARGET}
-mkdir -p /build/zlib-rs/lib /build/zlib-rs/include
-cp target/${RUST_TARGET}/release/libzlib_rs_shim.a /build/zlib-rs/lib/libz.a
-cp "$HOME"/.cargo/registry/src/*/libz-rs-sys-${ZLIB_RS_VERSION}/include/zlib.h \
-   "$HOME"/.cargo/registry/src/*/libz-rs-sys-${ZLIB_RS_VERSION}/include/zconf.h \
-   /build/zlib-rs/include/
-
 # --- libpng ---
 cd /build/src/libpng-${LIBPNG_VERSION}
-CPPFLAGS="-I/build/zlib-rs/include" LDFLAGS="-L/build/zlib-rs/lib" ./configure --host=$HOST
+CPPFLAGS="-I${PREFIX}/include" LDFLAGS="-L${PREFIX}/lib" ./configure --host=$HOST
 make -j"$(nproc)"
 cp .libs/libpng16-16.dll /build/src/
 ${HOST}-dlltool -v --export-all-symbols -D libpng16-16.dll -l /build/src/libpng16-16.lib .libs/*.o

@@ -25,7 +25,7 @@ RUN cd /tmp && \
     rm "llvm-mingw-${LLVM_MINGW_VERSION}-ucrt-ubuntu-20.04-x86_64.tar.xz"
 ENV PATH="${TOOLCHAIN_DIR}/bin:${PATH}"
 
-# Rust, for the zlib-rs static archive that libpng links against
+# Rust, for the zlib-rs static archive that curl and libpng link against
 RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable
 ENV PATH="/root/.cargo/bin:${PATH}"
 RUN rustup target add aarch64-pc-windows-gnullvm

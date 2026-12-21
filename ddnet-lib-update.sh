@@ -15,7 +15,6 @@ wget https://ffmpeg.org/releases/ffmpeg-9.1.tar.gz
 wget https://github.com/warmcat/libwebsockets/archive/v5.1.0.tar.gz
 wget https://download.sourceforge.net/libpng/libpng-1.6.59.tar.gz
 wget https://github.com/dbry/WavPack/releases/download/5.9.0/wavpack-5.9.0.tar.xz
-wget https://github.com/madler/zlib/releases/download/v1.4/zlib-1.4.tar.gz
 
 # Causes issues, see https://github.com/ddnet/ddnet/pull/5475
 #git clone --recurse-submodules https://github.com/jrfonseca/drmingw
@@ -108,16 +107,16 @@ crate-type = ["staticlib"]
 path = "src/lib.rs"
 
 [dependencies]
-libz-rs-sys = { version = "=0.6.7", default-features = false, features = ["export-symbols", "c-allocator"] }
+libz-rs-sys = { version = "=0.6.10", default-features = false, features = ["export-symbols", "c-allocator"] }
 
 [profile.release]
 opt-level = 3
 panic = "abort"
 strip = true
 EOF
-# no_std, so that nothing but the zlib API and libc ends up in libpng: with
-# default features the Rust std pulls its whole windows platform layer
-# (sockets, ntdll, ...) into the DLL.
+# no_std, so that nothing but the zlib API and libc ends up in curl and libpng:
+# with default features the Rust std pulls its whole windows platform layer
+# (sockets, ntdll, ...) into the DLLs.
 cat > src/lib.rs <<'EOF'
 //! Static archive exporting the zlib C API, implemented by zlib-rs.
 #![no_std]
@@ -132,8 +131,9 @@ unsafe extern "C" {
 
 /// zlib-rs links the `alloc` crate, so a global allocator has to exist, but it
 /// never allocates through it: the `c-allocator` feature routes zlib-rs's own
-/// allocations to `malloc`, and libpng installs its own `zalloc`/`zfree` on
-/// every stream regardless. Abort instead of pretending to allocate.
+/// allocations to `malloc`, and curl and libpng install their own
+/// `zalloc`/`zfree` on every stream regardless. Abort instead of pretending to
+/// allocate.
 struct Unused;
 
 unsafe impl GlobalAlloc for Unused {
@@ -163,7 +163,7 @@ for target in x86_64-pc-windows-gnu i686-pc-windows-gnu x86_64-apple-darwin aarc
 	cargo build --release --target $target
 	mkdir -p ../zlib-rs/$target/lib ../zlib-rs/$target/include
 	cp target/$target/release/libzlib_rs_shim.a ../zlib-rs/$target/lib/libz.a
-	cp ~/.cargo/registry/src/*/libz-rs-sys-0.6.7/include/zlib.h ~/.cargo/registry/src/*/libz-rs-sys-0.6.7/include/zconf.h ../zlib-rs/$target/include/
+	cp ~/.cargo/registry/src/*/libz-rs-sys-0.6.10/include/zlib.h ~/.cargo/registry/src/*/libz-rs-sys-0.6.10/include/zconf.h ../zlib-rs/$target/include/
 done
 cd ..
 
@@ -201,7 +201,7 @@ make -j4
 cp .libs/libopus.a ..
 
 cd ../opusfile-0.12
-DEPS_LIBS="-lopus -logg -L/root/x86-64/opus-1.6.1/.libs/ -L/root/x86-64/libogg-1.3.6/src/.libs/" DEPS_CFLAGS="-I/root/x86-64/opus-1.6.1/include -I/root/x86-64/libogg-1.3.6/include"  ./configure --disable-http CFLAGS=-fPIC
+DEPS_LIBS="-lopus -logg -L/root/x86-64/opus-1.6.1/.libs/ -L/root/x86-64/libogg-1.3.6/src/.libs/" DEPS_CFLAGS="-I/root/x86-64/opus-1.6.1/include -I/root/x86-64/libogg-1.3.6/include"  ./configure --disable-http CFLAGS="-O2 -fPIC"
 make -j4
 cp .libs/libopusfile.a ..
 
@@ -265,18 +265,18 @@ CFLAGS=-m32 LDFLAGS=-m32 make -j4
 cp lib/.libs/libcurl.so ..
 
 cd ../libogg-1.3.6
-CFLAGS=-m32 LDFLAGS=-m32 ./configure
-CFLAGS=-m32 LDFLAGS=-m32 make -j4
+CFLAGS="-m32 -fPIC" LDFLAGS=-m32 ./configure
+CFLAGS="-m32 -fPIC" LDFLAGS=-m32 make -j4
 cp src/.libs/libogg.a ..
 
 cd ../opus-1.6.1
-CFLAGS="-O2 -m32" LDFLAGS=-m32 ./configure
+CFLAGS="-O2 -m32 -fPIC" LDFLAGS=-m32 ./configure
 make -j4
 cp .libs/libopus.a ..
 
 cd ../opusfile-0.12
-CFLAGS=-m32 LDFLAGS=-m32 DEPS_LIBS="-lopus -logg -L/root/x86/opus-1.6.1/.libs/ -L/root/x86/libogg-1.3.6/src/.libs/" DEPS_CFLAGS="-m32 -I/root/x86/opus-1.6.1/include -I/root/x86/libogg-1.3.6/include"  ./configure --disable-http
-CFLAGS=-m32 LDFLAGS=-m32 make -j4
+CFLAGS="-O2 -m32 -fPIC" LDFLAGS=-m32 DEPS_LIBS="-lopus -logg -L/root/x86/opus-1.6.1/.libs/ -L/root/x86/libogg-1.3.6/src/.libs/" DEPS_CFLAGS="-m32 -I/root/x86/opus-1.6.1/include -I/root/x86/libogg-1.3.6/include"  ./configure --disable-http
+CFLAGS="-O2 -m32 -fPIC" LDFLAGS=-m32 make -j4
 cp .libs/libopusfile.a ..
 
 # The i386 variants of the dev packages are needed here, and pkg-config must be
@@ -337,12 +337,6 @@ tar xvf ../ffmpeg-9.1.tar.gz
 tar xvf ../v5.1.0.tar.gz
 tar xvf ../libpng-1.6.59.tar.gz
 tar xvf ../wavpack-5.9.0.tar.xz
-tar xvf ../zlib-1.4.tar.gz
-
-cd zlib-1.4
-make -f win32/Makefile.gcc PREFIX=x86_64-w64-mingw32- LOC=-static-libgcc zlib1.dll libz.dll.a
-cp zlib1.dll ..
-cd ..
 
 cd SDL3-3.4.14
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_SYSTEM_NAME=Windows -DCMAKE_C_COMPILER=x86_64-w64-mingw32-gcc -DCMAKE_CXX_COMPILER=x86_64-w64-mingw32-g++ -DCMAKE_RC_COMPILER=x86_64-w64-mingw32-windres -DSDL_SHARED=ON -DSDL_STATIC=OFF -DSDL_TESTS=OFF -DSDL_EXAMPLES=OFF
@@ -353,7 +347,7 @@ x86_64-w64-mingw32-objdump -p build/SDL3.dll | python3 mkdef.py SDL3.dll > SDL3.
 x86_64-w64-mingw32-dlltool -d SDL3.def -D SDL3.dll -l ../SDL3.lib
 
 cd ../curl-8.24.0
-./configure --host=x86_64-w64-mingw32 --with-schannel --enable-shared "${CURL_CONFIGURE_OPTIONS[@]}"
+CPPFLAGS="-I/home/deen/isos/ddnet/debian11/root/zlib-rs/x86_64-pc-windows-gnu/include" LDFLAGS="-L/home/deen/isos/ddnet/debian11/root/zlib-rs/x86_64-pc-windows-gnu/lib" ./configure --host=x86_64-w64-mingw32 --with-schannel --enable-shared "${CURL_CONFIGURE_OPTIONS[@]}"
 make -j4 V=1
 rm lib/.libs/libcurl-4.dll
 cd lib
@@ -420,7 +414,7 @@ x86_64-w64-mingw32-objdump -p bin/libwebsockets.dll | python3 mkdef.py libwebsoc
 x86_64-w64-mingw32-dlltool -d libwebsockets.def -D libwebsockets.dll -l ../websockets.lib
 
 cd ../libpng-1.6.59
-CPPFLAGS="-I/root/zlib-rs/x86_64-pc-windows-gnu/include" LDFLAGS="-L/root/zlib-rs/x86_64-pc-windows-gnu/lib" ./configure --host=x86_64-w64-mingw32
+CPPFLAGS="-I/home/deen/isos/ddnet/debian11/root/zlib-rs/x86_64-pc-windows-gnu/include" LDFLAGS="-L/home/deen/isos/ddnet/debian11/root/zlib-rs/x86_64-pc-windows-gnu/lib" ./configure --host=x86_64-w64-mingw32
 make -j4
 cp .libs/libpng16-16.dll ..
 x86_64-w64-mingw32-dlltool -v --export-all-symbols -D libpng16-16.dll -l ../libpng16-16.lib **/*.o
@@ -452,12 +446,6 @@ tar xvf ../ffmpeg-9.1.tar.gz
 tar xvf ../v5.1.0.tar.gz
 tar xvf ../libpng-1.6.59.tar.gz
 tar xvf ../wavpack-5.9.0.tar.xz
-tar xvf ../zlib-1.4.tar.gz
-
-cd zlib-1.4
-make -f win32/Makefile.gcc PREFIX=i686-w64-mingw32- LOC=-static-libgcc zlib1.dll libz.dll.a
-cp zlib1.dll ..
-cd ..
 
 cd SDL3-3.4.14
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_SYSTEM_NAME=Windows -DCMAKE_C_COMPILER=i686-w64-mingw32-gcc -DCMAKE_CXX_COMPILER=i686-w64-mingw32-g++ -DCMAKE_RC_COMPILER=i686-w64-mingw32-windres -DSDL_SHARED=ON -DSDL_STATIC=OFF -DSDL_TESTS=OFF -DSDL_EXAMPLES=OFF
@@ -468,7 +456,7 @@ i686-w64-mingw32-objdump -p build/SDL3.dll | python3 mkdef.py SDL3.dll > SDL3.de
 i686-w64-mingw32-dlltool -d SDL3.def -D SDL3.dll -l ../SDL3.lib
 
 cd ../curl-8.24.0
-./configure --host=i686-w64-mingw32 --with-schannel --enable-shared "${CURL_CONFIGURE_OPTIONS[@]}"
+CPPFLAGS="-I/home/deen/isos/ddnet/debian11/root/zlib-rs/i686-pc-windows-gnu/include" LDFLAGS="-L/home/deen/isos/ddnet/debian11/root/zlib-rs/i686-pc-windows-gnu/lib" ./configure --host=i686-w64-mingw32 --with-schannel --enable-shared "${CURL_CONFIGURE_OPTIONS[@]}"
 make -j4 V=1
 rm lib/.libs/libcurl-4.dll
 cd lib
@@ -534,7 +522,7 @@ i686-w64-mingw32-objdump -p bin/libwebsockets.dll | python3 mkdef.py libwebsocke
 i686-w64-mingw32-dlltool -d libwebsockets.def -D libwebsockets.dll -l ../websockets.lib
 
 cd ../libpng-1.6.59
-CPPFLAGS="-I/root/zlib-rs/i686-pc-windows-gnu/include" LDFLAGS="-L/root/zlib-rs/i686-pc-windows-gnu/lib" ./configure --host=i686-w64-mingw32
+CPPFLAGS="-I/home/deen/isos/ddnet/debian11/root/zlib-rs/i686-pc-windows-gnu/include" LDFLAGS="-L/home/deen/isos/ddnet/debian11/root/zlib-rs/i686-pc-windows-gnu/lib" ./configure --host=i686-w64-mingw32
 make -j4
 cp .libs/libpng16-16.dll ..
 i686-w64-mingw32-dlltool -v --export-all-symbols -D libpng16-16.dll -l ../libpng16-16.lib **/*.o
@@ -672,7 +660,7 @@ for i in **/libarm64/*.dylib **/libfat/*.dylib sdl/mac/libarm64/SDL3.framework s
 
 # Windows arm64 is not built above; it uses the llvm-mingw docker lane from
 # ddnet#8800, now release/docker in this repo. It builds the same zlib-rs shim,
-# so its libpng uses zlib-rs too:
+# so its curl and libpng use zlib-rs too:
 #   cd release/docker
 #   docker build --platform linux/amd64 -f Dockerfile.libs-winarm64 -t ddnet-libs-winarm64 .
 #   docker run --rm --platform linux/amd64 -v ./output:/output ddnet-libs-winarm64

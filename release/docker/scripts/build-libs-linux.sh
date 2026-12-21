@@ -102,17 +102,17 @@ cp src/.libs/libogg.a /build/src/
 
 # --- opus ---
 cd /build/src/opus-${OPUS_VERSION}
-CFLAGS="$COMMON_CFLAGS" LDFLAGS="$ARCH_FLAGS" ./configure $HOST_FLAG
-CFLAGS="$COMMON_CFLAGS" LDFLAGS="$ARCH_FLAGS" make -j"$(nproc)"
+CFLAGS="-O2 $COMMON_CFLAGS" LDFLAGS="$ARCH_FLAGS" ./configure $HOST_FLAG
+CFLAGS="-O2 $COMMON_CFLAGS" LDFLAGS="$ARCH_FLAGS" make -j"$(nproc)"
 cp .libs/libopus.a /build/src/
 
 # --- opusfile ---
 cd /build/src/opusfile-${OPUSFILE_VERSION}
-CFLAGS="$COMMON_CFLAGS" LDFLAGS="$ARCH_FLAGS" \
+CFLAGS="-O2 $COMMON_CFLAGS" LDFLAGS="$ARCH_FLAGS" \
   DEPS_LIBS="-lopus -logg -L/build/src/opus-${OPUS_VERSION}/.libs/ -L/build/src/libogg-${LIBOGG_VERSION}/src/.libs/" \
   DEPS_CFLAGS="${ARCH_FLAGS} -I/build/src/opus-${OPUS_VERSION}/include -I/build/src/libogg-${LIBOGG_VERSION}/include" \
   ./configure --disable-http $HOST_FLAG
-CFLAGS="$COMMON_CFLAGS" LDFLAGS="$ARCH_FLAGS" make -j"$(nproc)"
+CFLAGS="-O2 $COMMON_CFLAGS" LDFLAGS="$ARCH_FLAGS" make -j"$(nproc)"
 cp .libs/libopusfile.a /build/src/
 
 # --- SDL3 ---
@@ -128,7 +128,7 @@ strip -s /build/src/libSDL3.so.0
 
 # --- sqlite ---
 cd /build/src/sqlite-autoconf-${SQLITE_VERSION}
-./configure CFLAGS="${COMMON_CFLAGS} -DSQLITE_OMIT_LOAD_EXTENSION" $HOST_FLAG
+./configure CFLAGS="-O2 ${COMMON_CFLAGS} -DSQLITE_OMIT_LOAD_EXTENSION" $HOST_FLAG
 make -j"$(nproc)"
 cp .libs/libsqlite3.a /build/src/
 
@@ -159,14 +159,14 @@ cp libavcodec/*.a libavformat/*.a libavutil/*.a libswresample/*.a libswscale/*.a
 # --- libwebsockets ---
 cd /build/src/libwebsockets-${LWS_VERSION}
 CXXFLAGS="$COMMON_CFLAGS" CFLAGS="$COMMON_CFLAGS" LDFLAGS="$COMMON_CFLAGS" \
-  cmake -DLWS_IPV6=ON -DLWS_WITHOUT_TESTAPPS=ON -DLWS_WITH_SSL=OFF -DLWS_UNIX_SOCK=OFF -DLWS_WITHOUT_EXTENSIONS=ON -DLWS_WITH_SYS_SMD=OFF .
+  cmake -DCMAKE_BUILD_TYPE=Release -DLWS_IPV6=ON -DLWS_WITHOUT_TESTAPPS=ON -DLWS_WITH_SSL=OFF -DLWS_UNIX_SOCK=OFF -DLWS_WITHOUT_EXTENSIONS=ON -DLWS_WITH_SYS_SMD=OFF .
 make -j"$(nproc)"
 cp lib/libwebsockets.a /build/src/
 cp lws_config.h /build/src/
 
 # --- libpng ---
 cd /build/src/libpng-${LIBPNG_VERSION}
-./configure CFLAGS="$COMMON_CFLAGS" $HOST_FLAG
+./configure CFLAGS="-O2 $COMMON_CFLAGS" $HOST_FLAG
 make -j"$(nproc)"
 cp .libs/libpng16.a /build/src/
 

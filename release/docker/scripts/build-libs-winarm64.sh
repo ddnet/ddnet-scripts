@@ -20,8 +20,7 @@ FFMPEG_VERSION=9.1
 LWS_VERSION=5.1.0
 LIBPNG_VERSION=1.6.59
 WAVPACK_VERSION=5.9.0
-ZLIB_VERSION=1.4
-ZLIB_RS_VERSION=0.6.7
+ZLIB_RS_VERSION=0.6.10
 VULKAN_VERSION=1.3.290.0
 
 # Dockerfile.libs-winarm64 provides these via ENV; the defaults match its
@@ -43,7 +42,6 @@ wget -q --tries=5 --timeout=60 --waitretry=10 --retry-on-http-error=429,500,502,
 wget -q --tries=5 --timeout=60 --waitretry=10 --retry-on-http-error=429,500,502,503 "https://github.com/warmcat/libwebsockets/archive/v${LWS_VERSION}.tar.gz"
 wget -q --tries=5 --timeout=60 --waitretry=10 --retry-on-http-error=429,500,502,503 "https://download.sourceforge.net/libpng/libpng-${LIBPNG_VERSION}.tar.gz"
 wget -q --tries=5 --timeout=60 --waitretry=10 --retry-on-http-error=429,500,502,503 "https://github.com/dbry/WavPack/releases/download/${WAVPACK_VERSION}/wavpack-${WAVPACK_VERSION}.tar.xz"
-wget -q --tries=5 --timeout=60 --waitretry=10 --retry-on-http-error=429,500,502,503 "https://github.com/madler/zlib/releases/download/v${ZLIB_VERSION}/zlib-${ZLIB_VERSION}.tar.gz"
 
 mkdir src && cd src
 tar xf "../SDL3-${SDL3_VERSION}.tar.gz"
@@ -58,24 +56,78 @@ tar xf "../ffmpeg-${FFMPEG_VERSION}.tar.gz"
 tar xf "../v${LWS_VERSION}.tar.gz"
 tar xf "../libpng-${LIBPNG_VERSION}.tar.gz"
 tar xf "../wavpack-${WAVPACK_VERSION}.tar.xz"
-tar xf "../zlib-${ZLIB_VERSION}.tar.gz"
 
-# --- zlib (static, needed by libpng and others) ---
-cd /build/src/zlib-${ZLIB_VERSION}
-cmake -G Ninja -S . -B build -DCMAKE_SYSTEM_NAME=Windows \
-  -DCMAKE_SYSROOT=${SYSROOT} \
-  -DCMAKE_C_COMPILER=${TOOLCHAIN_DIR}/bin/aarch64-w64-mingw32-clang \
-  -DCMAKE_RC_COMPILER=${TOOLCHAIN_DIR}/bin/aarch64-w64-mingw32-windres \
-  -DCMAKE_AR=${TOOLCHAIN_DIR}/bin/aarch64-w64-mingw32-ar \
-  -DCMAKE_RANLIB=${TOOLCHAIN_DIR}/bin/aarch64-w64-mingw32-ranlib \
-  -DCMAKE_C_FLAGS="-w" \
-  -DCMAKE_BUILD_TYPE=Release \
-  -DCMAKE_FIND_ROOT_PATH_MODE_PROGRAM=NEVER \
-  -DCMAKE_FIND_ROOT_PATH_MODE_INCLUDE=ONLY \
-  -DZLIB_BUILD_TESTING=OFF -DZLIB_BUILD_SHARED=OFF
-cmake --build build --parallel
-cp "$(find build -name 'libz*.a' | head -1)" ${SYSROOT}/lib/libz.a
-cp zlib.h "$(find build -name zconf.h | head -1)" ${SYSROOT}/include
+# --- zlib-rs (static, needed by curl and libpng) ---
+# no_std, or Rust's std pulls its whole windows platform layer (sockets,
+# ntdll, ...) into the DLLs.
+mkdir -p /build/zlib-rs-shim/src
+cd /build/zlib-rs-shim
+cat > Cargo.toml <<EOF
+[package]
+name = "zlib-rs-shim"
+version = "0.0.1"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["staticlib"]
+path = "src/lib.rs"
+
+[dependencies]
+libz-rs-sys = { version = "=${ZLIB_RS_VERSION}", default-features = false, features = ["export-symbols", "c-allocator"] }
+
+[profile.release]
+opt-level = 3
+panic = "abort"
+strip = true
+EOF
+cat > src/lib.rs <<'EOF'
+//! Static archive exporting the zlib C API, implemented by zlib-rs.
+#![no_std]
+
+use core::alloc::{GlobalAlloc, Layout};
+
+use libz_rs_sys as _;
+
+unsafe extern "C" {
+    fn abort() -> !;
+}
+
+/// zlib-rs links the `alloc` crate, so a global allocator has to exist, but it
+/// never allocates through it: the `c-allocator` feature routes zlib-rs's own
+/// allocations to `malloc`, and curl and libpng install their own
+/// `zalloc`/`zfree` on every stream regardless. Abort instead of pretending to
+/// allocate.
+struct Unused;
+
+unsafe impl GlobalAlloc for Unused {
+    unsafe fn alloc(&self, _layout: Layout) -> *mut u8 {
+        unsafe { abort() }
+    }
+
+    unsafe fn dealloc(&self, _ptr: *mut u8, _layout: Layout) {
+        unsafe { abort() }
+    }
+}
+
+#[global_allocator]
+static ALLOCATOR: Unused = Unused;
+
+#[panic_handler]
+fn panic(_info: &core::panic::PanicInfo) -> ! {
+    unsafe { abort() }
+}
+
+/// The precompiled `core` rlib is built with `panic=unwind`, so its unwind
+/// tables reference this. We abort on panic, so it is never called.
+#[no_mangle]
+extern "C" fn rust_eh_personality() {}
+EOF
+cargo build --release --target aarch64-pc-windows-gnullvm
+cp target/aarch64-pc-windows-gnullvm/release/libzlib_rs_shim.a ${SYSROOT}/lib/libz.a
+cp "$HOME"/.cargo/registry/src/*/libz-rs-sys-${ZLIB_RS_VERSION}/include/zlib.h \
+   "$HOME"/.cargo/registry/src/*/libz-rs-sys-${ZLIB_RS_VERSION}/include/zconf.h \
+   ${SYSROOT}/include/
 
 # --- SDL3 ---
 cd /build/src/SDL3-${SDL3_VERSION}
@@ -210,83 +262,9 @@ cp build/lws_config.h /dist
 gendef /dist/libwebsockets.dll
 aarch64-w64-mingw32-dlltool -d libwebsockets.def -l /dist/libwebsockets.lib -D /dist/libwebsockets.dll
 
-# --- zlib-rs (static, for libpng only) ---
-# libpng links this instead of the C zlib above, so it decompresses with
-# zlib-rs like the rest of DDNet does. The C zlib stays in the sysroot for the
-# other consumers. no_std, or Rust's std pulls its whole windows platform layer
-# (sockets, ntdll, ...) into libpng.
-mkdir -p /build/zlib-rs-shim/src
-cd /build/zlib-rs-shim
-cat > Cargo.toml <<EOF
-[package]
-name = "zlib-rs-shim"
-version = "0.0.1"
-edition = "2021"
-publish = false
-
-[lib]
-crate-type = ["staticlib"]
-path = "src/lib.rs"
-
-[dependencies]
-libz-rs-sys = { version = "=${ZLIB_RS_VERSION}", default-features = false, features = ["export-symbols", "c-allocator"] }
-
-[profile.release]
-opt-level = 3
-panic = "abort"
-strip = true
-EOF
-cat > src/lib.rs <<'EOF'
-//! Static archive exporting the zlib C API, implemented by zlib-rs.
-#![no_std]
-
-use core::alloc::{GlobalAlloc, Layout};
-
-use libz_rs_sys as _;
-
-unsafe extern "C" {
-    fn abort() -> !;
-}
-
-/// zlib-rs links the `alloc` crate, so a global allocator has to exist, but it
-/// never allocates through it: the `c-allocator` feature routes zlib-rs's own
-/// allocations to `malloc`, and libpng installs its own `zalloc`/`zfree` on
-/// every stream regardless. Abort instead of pretending to allocate.
-struct Unused;
-
-unsafe impl GlobalAlloc for Unused {
-    unsafe fn alloc(&self, _layout: Layout) -> *mut u8 {
-        unsafe { abort() }
-    }
-
-    unsafe fn dealloc(&self, _ptr: *mut u8, _layout: Layout) {
-        unsafe { abort() }
-    }
-}
-
-#[global_allocator]
-static ALLOCATOR: Unused = Unused;
-
-#[panic_handler]
-fn panic(_info: &core::panic::PanicInfo) -> ! {
-    unsafe { abort() }
-}
-
-/// The precompiled `core` rlib is built with `panic=unwind`, so its unwind
-/// tables reference this. We abort on panic, so it is never called.
-#[no_mangle]
-extern "C" fn rust_eh_personality() {}
-EOF
-cargo build --release --target aarch64-pc-windows-gnullvm
-mkdir -p /build/zlib-rs/lib /build/zlib-rs/include
-cp target/aarch64-pc-windows-gnullvm/release/libzlib_rs_shim.a /build/zlib-rs/lib/libz.a
-cp "$HOME"/.cargo/registry/src/*/libz-rs-sys-${ZLIB_RS_VERSION}/include/zlib.h \
-   "$HOME"/.cargo/registry/src/*/libz-rs-sys-${ZLIB_RS_VERSION}/include/zconf.h \
-   /build/zlib-rs/include/
-
 # --- libpng ---
 cd /build/src/libpng-${LIBPNG_VERSION}
-CPPFLAGS="-I/build/zlib-rs/include" LDFLAGS="-L/build/zlib-rs/lib" \
+CPPFLAGS="-I${SYSROOT}/include" LDFLAGS="-L${SYSROOT}/lib" \
   ./configure --host=aarch64-w64-mingw32
 make -j"$(nproc)"
 cp .libs/libpng16-16.dll /dist

@@ -14,7 +14,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     pkg-config python3 unzip wget xz-utils zip \
     && rm -rf /var/lib/apt/lists/*
 
-# Rust, for the zlib-rs static archive that libpng links against
+# Rust, for the zlib-rs static archive that curl and libpng link against
 RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable
 ENV PATH="/root/.cargo/bin:${PATH}"
 RUN rustup target add x86_64-pc-windows-gnu i686-pc-windows-gnu
