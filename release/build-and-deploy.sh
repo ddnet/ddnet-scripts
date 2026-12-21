@@ -29,14 +29,17 @@ if [ "$1" = "nightly" ]; then
   rm -rf codebrowser
   cd ddnet-source
   rm -rf ddnet-libs
-  CC=clang CXX=clang++ cmake . -DCMAKE_BUILD_TYPE=Debug -GNinja -DDEV=ON -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DUPNP=ON -DTEST_MYSQL=ON -DMYSQL=ON -DWEBSOCKETS=ON -DAUTOUPDATE=ON -DVIDEORECORDER=ON -DVULKAN=ON .
-  ninja
-  /home/deen/git/codebrowser/generator/codebrowser_generator -b . -a -o ../codebrowser -p DDNet:/home/deen/isos/ddnet/ddnet-source/src:$VERSION -d https://ddnet.org/codebrowser-data
+  CC=clang CXX=clang++ cmake -S . -B build-codebrowser -DCMAKE_BUILD_TYPE=Debug -GNinja -DDEV=ON -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DPRECOMPILE_HEADERS=OFF -DUPNP=ON -DTEST_MYSQL=ON -DMYSQL=ON -DWEBSOCKETS=ON -DAUTOUPDATE=ON -DVIDEORECORDER=ON -DVULKAN=ON
+  ninja -C build-codebrowser
+  /home/deen/git/codebrowser/generator/codebrowser_generator -b build-codebrowser -a -o ../codebrowser -p DDNet:/home/deen/isos/ddnet/ddnet-source/src:$VERSION -d https://ddnet.org/codebrowser-data
   /home/deen/git/codebrowser/indexgenerator/codebrowser_indexgenerator ../codebrowser -d https://ddnet.org/codebrowser-data -p DDNet:/home/deen/isos/ddnet/ddnet-source/src:$VERSION
   cd ..
-  rsync -avP codebrowser/ ddnet:/var/www/codebrowser.new
+  if [ -f codebrowser/index.html ] && rsync -avP codebrowser/ ddnet:/var/www/codebrowser.new; then
+    ssh ddnet "cd /var/www && rm -rf codebrowser.old && { [ ! -e codebrowser ] || mv codebrowser codebrowser.old; } && mv codebrowser.new codebrowser && rm -rf codebrowser.old"
+  else
+    echo "codebrowser generation failed, keeping the live one"
+  fi
   rm -rf codebrowser
-  ssh ddnet "cd /var/www && mv codebrowser codebrowser.old && mv codebrowser.new codebrowser && rm -rf codebrowser.old"
 
   cd ddnet-source
   rm -rf docs/html
@@ -114,7 +117,6 @@ for i in *.zip; do
 done
 zmv -W "DDNet-$VERSION-*" '*'
 
-# steamcmd started overwriting/destroying my depot_build_*.vdf files
 cd /home/deen/isos/ddnet/
 cp steamcmd_orig/* steamcmd
 cd /home/deen/isos/ddnet/steamcmd/
@@ -127,19 +129,27 @@ fi
 if [ ! -d "/home/deen/isos/ddnet/steam/macos" ]; then
   sed -i "/412224/d" tmp.vdf
 fi
-for vdf in ${(f)"$(sed -n 's/.*"\(depot_build_[0-9]*\.vdf\)".*/\1/p' tmp.vdf)"}; do
-  root="$(sed -n 's/.*"ContentRoot"[[:space:]]*"\([^"]*\)".*/\1/p' $vdf)"
-  if [ -z "$root" ] || [ -z "$(ls -A $root 2> /dev/null)" ]; then
-    echo "Steam depot content root '$root' ($vdf) is missing or empty, aborting upload"
-    exit 1
-  fi
-done
 
 # Try a few times, fails sporadically sometimes
 STEAM_OK=0
+STEAM_PASS=
 repeat 10 {
-  steamcmd +login deen_ddnet "$(cat pass)" +run_app_build /home/deen/isos/ddnet/steamcmd/tmp.vdf +quit && { STEAM_OK=1; break }
-  sleep 1m
+  cp /home/deen/isos/ddnet/steamcmd_orig/depot_build_*.vdf .
+  for vdf in ${(f)"$(sed -n 's/.*"\(depot_build_[0-9]*\.vdf\)".*/\1/p' tmp.vdf)"}; do
+    root="$(sed -n 's/.*"ContentRoot"[[:space:]]*"\([^"]*\)".*/\1/p' $vdf)"
+    if [ -z "$root" ] || [ -z "$(ls -A $root 2> /dev/null)" ]; then
+      echo "Steam depot content root '$root' ($vdf) is missing or empty, aborting upload"
+      exit 1
+    fi
+  done
+  steamcmd +login deen_ddnet $STEAM_PASS +run_app_build /home/deen/isos/ddnet/steamcmd/tmp.vdf +quit < /dev/null | tee tmp.log
+  [ $pipestatus[1] -eq 0 ] && { STEAM_OK=1; break }
+  if grep -q "Rate Limit Exceeded" tmp.log; then
+    sleep 30m
+  else
+    grep -q "Logging in user.*ERROR" tmp.log && STEAM_PASS="$(cat pass)"
+    sleep 1m
+  fi
 }
 if [ $STEAM_OK -ne 1 ]; then
   echo "Steam upload failed after 10 attempts"
