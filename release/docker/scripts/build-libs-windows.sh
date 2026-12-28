@@ -10,7 +10,7 @@ set -ex
 OUTPUT=/output
 
 # Library versions
-SDL3_VERSION=3.4.14
+SDL3_VERSION=3.4.22
 CURL_VERSION=8.8.0
 FREETYPE_VERSION=2.13.2
 LIBOGG_VERSION=1.3.5
@@ -162,7 +162,7 @@ cd /build/src/SDL3-${SDL3_VERSION}
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_SYSTEM_NAME=Windows \
   -DCMAKE_C_COMPILER=${HOST}-gcc -DCMAKE_CXX_COMPILER=${HOST}-g++ \
   -DCMAKE_RC_COMPILER=${HOST}-windres \
-  -DSDL_SHARED=ON -DSDL_STATIC=OFF -DSDL_TESTS=OFF -DSDL_EXAMPLES=OFF
+  -DSDL_SHARED=ON -DSDL_STATIC=OFF -DSDL_TESTS=OFF -DSDL_EXAMPLES=OFF -DSDL_CAMERA=OFF
 cmake --build build -j"$(nproc)"
 cp build/SDL3.dll build/libSDL3.dll.a /build/src/
 # import lib for MSVC, from the DLL's export table

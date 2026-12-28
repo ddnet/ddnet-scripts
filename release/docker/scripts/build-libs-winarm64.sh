@@ -9,7 +9,7 @@ OUTPUT=/output
 mkdir -p "$OUTPUT" /dist
 
 # Library versions
-SDL3_VERSION=3.4.14
+SDL3_VERSION=3.4.22
 CURL_VERSION=8.24.0
 FREETYPE_VERSION=2.15.0
 LIBOGG_VERSION=1.3.6
@@ -138,7 +138,7 @@ cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_RC_COMPILER=${TOOLCHAIN_DIR}/bin/aarch64-w64-mingw32-windres \
   -DCMAKE_AR=${TOOLCHAIN_DIR}/bin/aarch64-w64-mingw32-ar \
   -DCMAKE_RANLIB=${TOOLCHAIN_DIR}/bin/aarch64-w64-mingw32-ranlib \
-  -DSDL_SHARED=ON -DSDL_STATIC=OFF -DSDL_TESTS=OFF -DSDL_EXAMPLES=OFF
+  -DSDL_SHARED=ON -DSDL_STATIC=OFF -DSDL_TESTS=OFF -DSDL_EXAMPLES=OFF -DSDL_CAMERA=OFF
 cmake --build build -j"$(nproc)"
 cp build/SDL3.dll /dist
 gendef /dist/SDL3.dll

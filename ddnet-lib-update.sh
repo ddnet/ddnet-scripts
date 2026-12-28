@@ -3,7 +3,7 @@
 
 cd debian11/root
 rm -rf *
-wget https://libsdl.org/release/SDL3-3.4.14.tar.gz
+wget https://libsdl.org/release/SDL3-3.4.22.tar.gz
 wget https://curl.se/download/curl-8.24.0.tar.gz
 wget https://download.savannah.gnu.org/releases/freetype/freetype-2.15.0.tar.gz
 wget http://downloads.xiph.org/releases/ogg/libogg-1.3.6.tar.gz
@@ -177,7 +177,7 @@ tar xvf ../curl-8.24.0.tar.gz
 tar xvf ../libogg-1.3.6.tar.gz
 tar xvf ../opus-1.6.1.tar.gz
 tar xvf ../opusfile-0.12.tar.gz
-tar xvf ../SDL3-3.4.14.tar.gz
+tar xvf ../SDL3-3.4.22.tar.gz
 tar xvf ../sqlite-autoconf-3550000.tar.gz
 tar xvf ../x264-master.tar.bz2
 tar xvf ../ffmpeg-9.1.tar.gz
@@ -205,8 +205,8 @@ DEPS_LIBS="-lopus -logg -L/root/x86-64/opus-1.6.1/.libs/ -L/root/x86-64/libogg-1
 make -j4
 cp .libs/libopusfile.a ..
 
-cd ../SDL3-3.4.14
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DSDL_SHARED=ON -DSDL_STATIC=OFF -DSDL_TESTS=OFF -DSDL_EXAMPLES=OFF -DSDL_WAYLAND=OFF -DSDL_RPATH=OFF
+cd ../SDL3-3.4.22
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DSDL_SHARED=ON -DSDL_STATIC=OFF -DSDL_TESTS=OFF -DSDL_EXAMPLES=OFF -DSDL_CAMERA=OFF -DSDL_WAYLAND=OFF -DSDL_RPATH=OFF
 cmake --build build -j4
 cp build/libSDL3.so.0.*.* ../libSDL3.so.0
 strip -s ../libSDL3.so.0
@@ -251,7 +251,7 @@ tar xvf ../curl-8.24.0.tar.gz
 tar xvf ../libogg-1.3.6.tar.gz
 tar xvf ../opus-1.6.1.tar.gz
 tar xvf ../opusfile-0.12.tar.gz
-tar xvf ../SDL3-3.4.14.tar.gz
+tar xvf ../SDL3-3.4.22.tar.gz
 tar xvf ../sqlite-autoconf-3550000.tar.gz
 tar xvf ../x264-master.tar.bz2
 tar xvf ../ffmpeg-9.1.tar.gz
@@ -281,8 +281,8 @@ cp .libs/libopusfile.a ..
 
 # The i386 variants of the dev packages are needed here, and pkg-config must be
 # pointed at them, otherwise the amd64 glibconfig.h breaks the ibus build
-cd ../SDL3-3.4.14
-PKG_CONFIG_LIBDIR=/usr/lib/i386-linux-gnu/pkgconfig:/usr/share/pkgconfig cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_FLAGS=-m32 -DCMAKE_CXX_FLAGS=-m32 -DCMAKE_SHARED_LINKER_FLAGS=-m32 -DCMAKE_EXE_LINKER_FLAGS=-m32 -DSDL_SHARED=ON -DSDL_STATIC=OFF -DSDL_TESTS=OFF -DSDL_EXAMPLES=OFF -DSDL_WAYLAND=OFF -DSDL_RPATH=OFF
+cd ../SDL3-3.4.22
+PKG_CONFIG_LIBDIR=/usr/lib/i386-linux-gnu/pkgconfig:/usr/share/pkgconfig cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_FLAGS=-m32 -DCMAKE_CXX_FLAGS=-m32 -DCMAKE_SHARED_LINKER_FLAGS=-m32 -DCMAKE_EXE_LINKER_FLAGS=-m32 -DSDL_SHARED=ON -DSDL_STATIC=OFF -DSDL_TESTS=OFF -DSDL_EXAMPLES=OFF -DSDL_CAMERA=OFF -DSDL_WAYLAND=OFF -DSDL_RPATH=OFF
 cmake --build build -j4
 cp build/libSDL3.so.0.*.* ../libSDL3.so.0
 strip -s ../libSDL3.so.0
@@ -325,7 +325,7 @@ cd ../..
 [exit chroot]
 mkdir win64
 cd win64
-tar xvf ../SDL3-3.4.14.tar.gz
+tar xvf ../SDL3-3.4.22.tar.gz
 tar xvf ../curl-8.24.0.tar.gz
 tar xvf ../libogg-1.3.6.tar.gz
 tar xvf ../opus-1.6.1.tar.gz
@@ -338,8 +338,8 @@ tar xvf ../v5.1.0.tar.gz
 tar xvf ../libpng-1.6.59.tar.gz
 tar xvf ../wavpack-5.9.0.tar.xz
 
-cd SDL3-3.4.14
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_SYSTEM_NAME=Windows -DCMAKE_C_COMPILER=x86_64-w64-mingw32-gcc -DCMAKE_CXX_COMPILER=x86_64-w64-mingw32-g++ -DCMAKE_RC_COMPILER=x86_64-w64-mingw32-windres -DSDL_SHARED=ON -DSDL_STATIC=OFF -DSDL_TESTS=OFF -DSDL_EXAMPLES=OFF
+cd SDL3-3.4.22
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_SYSTEM_NAME=Windows -DCMAKE_C_COMPILER=x86_64-w64-mingw32-gcc -DCMAKE_CXX_COMPILER=x86_64-w64-mingw32-g++ -DCMAKE_RC_COMPILER=x86_64-w64-mingw32-windres -DSDL_SHARED=ON -DSDL_STATIC=OFF -DSDL_TESTS=OFF -DSDL_EXAMPLES=OFF -DSDL_CAMERA=OFF
 cmake --build build -j4
 cp build/SDL3.dll build/libSDL3.dll.a ..
 # import lib for MSVC; gendef is not packaged, mkdef.py is in ddnet-scripts
@@ -434,7 +434,7 @@ cd ../..
 
 mkdir win32
 cd win32
-tar xvf ../SDL3-3.4.14.tar.gz
+tar xvf ../SDL3-3.4.22.tar.gz
 tar xvf ../curl-8.24.0.tar.gz
 tar xvf ../libogg-1.3.6.tar.gz
 tar xvf ../opus-1.6.1.tar.gz
@@ -447,8 +447,8 @@ tar xvf ../v5.1.0.tar.gz
 tar xvf ../libpng-1.6.59.tar.gz
 tar xvf ../wavpack-5.9.0.tar.xz
 
-cd SDL3-3.4.14
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_SYSTEM_NAME=Windows -DCMAKE_C_COMPILER=i686-w64-mingw32-gcc -DCMAKE_CXX_COMPILER=i686-w64-mingw32-g++ -DCMAKE_RC_COMPILER=i686-w64-mingw32-windres -DSDL_SHARED=ON -DSDL_STATIC=OFF -DSDL_TESTS=OFF -DSDL_EXAMPLES=OFF
+cd SDL3-3.4.22
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_SYSTEM_NAME=Windows -DCMAKE_C_COMPILER=i686-w64-mingw32-gcc -DCMAKE_CXX_COMPILER=i686-w64-mingw32-g++ -DCMAKE_RC_COMPILER=i686-w64-mingw32-windres -DSDL_SHARED=ON -DSDL_STATIC=OFF -DSDL_TESTS=OFF -DSDL_EXAMPLES=OFF -DSDL_CAMERA=OFF
 cmake --build build -j4
 cp build/SDL3.dll build/libSDL3.dll.a ..
 # import lib for MSVC; gendef is not packaged, mkdef.py is in ddnet-scripts
@@ -547,7 +547,7 @@ tar xvf ../curl-8.24.0.tar.gz
 tar xvf ../libogg-1.3.6.tar.gz
 tar xvf ../opus-1.6.1.tar.gz
 tar xvf ../opusfile-0.12.tar.gz
-tar xvf ../SDL3-3.4.14.tar.gz
+tar xvf ../SDL3-3.4.22.tar.gz
 tar xvf ../freetype-2.15.0.tar.gz
 tar xvf ../x264-master.tar.bz2
 tar xvf ../ffmpeg-9.1.tar.gz
@@ -597,8 +597,8 @@ DEPS_LIBS="-lopus -logg -L$D/opus-1.6.1/.libs/ -L$D/libogg-1.3.6/src/.libs/" DEP
 make -j4
 cp .libs/libopusfile.a ..
 
-cd ../SDL3-3.4.14
-$CMAKE -S . -B build "${CM[@]}" -DSDL_FRAMEWORK=ON -DSDL_SHARED=ON -DSDL_STATIC=OFF -DSDL_TESTS=OFF -DSDL_EXAMPLES=OFF -DSDL_HIDAPI_LIBUSB=OFF
+cd ../SDL3-3.4.22
+$CMAKE -S . -B build "${CM[@]}" -DSDL_FRAMEWORK=ON -DSDL_SHARED=ON -DSDL_STATIC=OFF -DSDL_TESTS=OFF -DSDL_EXAMPLES=OFF -DSDL_CAMERA=OFF -DSDL_HIDAPI_LIBUSB=OFF
 $CMAKE --build build
 cp -a build/SDL3.framework ..
 
